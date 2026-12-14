@@ -1,8 +1,7 @@
-"""Validate tested native archives and assemble the two release deliverables."""
+"""Validate tested native archives and assemble the macOS release deliverable."""
 import argparse
 import json
 from pathlib import Path
-import shutil
 import subprocess
 import zipfile
 
@@ -27,12 +26,8 @@ def prepare(inputs, work, final, revision, version):
                 path = work / target
                 path.write_bytes(z.read("bin/quickdraw"))
                 slices.append(path)
-        else:
-            for suffix in (".zip", ".zip.sha256", ".manifest.json"):
-                source = directory / (stem + suffix)
-                if suffix == ".manifest.json" and json.loads(source.read_text()) != manifest:
-                    raise ValueError("manifest sidecar mismatch")
-                shutil.copyfile(source, final / source.name)
+        # The Windows archive is verified here; the release publishes the
+        # Authenticode-signed replacement prepared by the signing jobs.
     binary = work / "quickdraw"
     subprocess.run(["lipo", "-create", *map(str, slices), "-output", str(binary)], check=True)
     binary.chmod(0o755)

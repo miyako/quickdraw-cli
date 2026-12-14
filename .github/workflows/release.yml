@@ -1,9 +1,7 @@
 name: Signed CLI release
 
 on:
-  push:
-    tags:
-      - 'v*'
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -14,32 +12,132 @@ concurrency:
 
 jobs:
   native:
+    if: github.ref == 'refs/heads/main'
     uses: ./.github/workflows/ci.yml
 
-  publish:
+  windows-sign-input:
     needs: native
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      artifact-id: ${{ steps.unsigned.outputs.artifact-id }}
+      artifact-digest: ${{ steps.unsigned.outputs.artifact-digest }}
+    steps:
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: quickdraw-x86_64-pc-windows-msvc
+          path: dist/unsigned-input
+      - name: Extract the exact policy PE file
+        run: |
+          set -euo pipefail
+          mkdir -p unsigned
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+          archives = sorted(Path("dist/unsigned-input").rglob("*.zip"))
+          assert len(archives) == 1, archives
+          with zipfile.ZipFile(archives[0]) as packed:
+              Path("unsigned/quickdraw.exe").write_bytes(packed.read("bin/quickdraw.exe"))
+          PY
+          test -f unsigned/quickdraw.exe
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        id: unsigned
+        with:
+          name: windows-unsigned-${{ github.run_id }}-${{ github.run_attempt }}
+          path: unsigned
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+
+  windows-sign:
+    needs: [native, windows-sign-input]
+    if: github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    uses: miyako/4d-windows-signing/.github/workflows/sign-windows.yml@64b109de5473650452815bffe045dc2006abfaf4
+    with:
+      unsigned-artifact-id: ${{ needs.windows-sign-input.outputs.artifact-id }}
+      unsigned-artifact-digest: ${{ needs.windows-sign-input.outputs.artifact-digest }}
+
+  windows-package:
+    needs: [native, windows-sign]
+    if: github.ref == 'refs/heads/main'
+    runs-on: windows-2025
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
+        with:
+          python-version: '3.12'
+      - name: Install pinned native Rust toolchain
+        run: rustup toolchain install 1.91.0 --profile minimal
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.windows-sign.outputs.signed-artifact-id }}
+          path: ${{ runner.temp }}/windows-signed
+          merge-multiple: true
+      - name: Package the signed Windows release archive
+        run: |
+          python scripts/package.py --target x86_64-pc-windows-msvc \
+            --binary "$RUNNER_TEMP/windows-signed/signed/quickdraw.exe" \
+            --authenticode-evidence "$RUNNER_TEMP/windows-signed/evidence.json" \
+            --output dist/release-windows
+      - name: Verify the signed archive
+        run: |
+          for archive in dist/release-windows/*.zip; do
+            hash=$(cut -d ' ' -f 1 "$archive.sha256")
+            python scripts/verify_asset.py "$archive" --target x86_64-pc-windows-msvc --sha256 "$hash"
+          done
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f
+        with:
+          name: quickdraw-windows-release
+          path: dist/release-windows/*
+          if-no-files-found: error
+          retention-days: 30
+
+  publish:
+    needs: [native, windows-package]
+    if: github.ref == 'refs/heads/main'
     runs-on: macos-15
     timeout-minutes: 40
     permissions:
       contents: write
     env:
-      RELEASE_TAG: ${{ github.ref_name }}
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1
         with:
           python-version: '3.12'
-      - name: Verify immutable tag and version
+      - name: Verify immutable version, dispatch revision and release availability
         run: |
           python3 - <<'PY'
           import os, subprocess, tomllib
           from pathlib import Path
           version = tomllib.loads(Path("Cargo.toml").read_text())["package"]["version"]
-          assert os.environ["RELEASE_TAG"] == f"v{version}", "tag/version mismatch"
+          tag = f"v{version}"
           assert subprocess.check_output(["git","rev-parse","HEAD"],text=True).strip() == os.environ["GITHUB_SHA"]
+          assert subprocess.run(["git","ls-remote","--exit-code","--tags","origin",f"refs/tags/{tag}"],
+                                capture_output=True).returncode != 0, f"tag {tag} already exists"
+          assert subprocess.run(["gh","release","view",tag],capture_output=True).returncode != 0, \
+              f"release {tag} already exists"
           with open(os.environ["GITHUB_ENV"],"a") as env:
-              env.write(f"RELEASE_VERSION={version}\n")
+              env.write(f"RELEASE_VERSION={version}\nRELEASE_TAG={tag}\n")
           PY
       - name: Install pinned packaging toolchain
         run: rustup toolchain install 1.91.0 --profile minimal
@@ -47,6 +145,10 @@ jobs:
         with:
           pattern: quickdraw-*
           path: dist/release-inputs
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: quickdraw-windows-release
+          path: dist/windows-release
       - name: Validate native builds and combine macOS slices
         run: |
           python3 scripts/prepare_release.py --inputs dist/release-inputs \
@@ -70,7 +172,7 @@ jobs:
           security import "$certificate" -k "$keychain" -P "$APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" "$keychain" >/dev/null
           security list-keychains -d user -s "$keychain"
-          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application:/{print $2}')"
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application:"/{print $2}')"
           [[ "$identity" =~ ^[A-Fa-f0-9]{40}$ ]] || { echo "Expected exactly one Developer ID Application identity"; exit 1; }
           codesign --force --sign "$identity" --options runtime --timestamp dist/release-work/quickdraw
           codesign --verify --strict --all-architectures --verbose=2 dist/release-work/quickdraw
@@ -111,10 +213,18 @@ jobs:
               --notary-submission dist/release-work/notary-submission.zip
           done
           cmp dist/release-final/*universal*.zip dist/release-repro/*universal*.zip
+      - name: Add the signed Windows release archive
+        run: |
+          set -euo pipefail
+          cp dist/windows-release/quickdraw-v"$RELEASE_VERSION"-x86_64-pc-windows-msvc.zip \
+            dist/windows-release/quickdraw-v"$RELEASE_VERSION"-x86_64-pc-windows-msvc.zip.sha256 \
+            dist/windows-release/quickdraw-v"$RELEASE_VERSION"-x86_64-pc-windows-msvc.manifest.json \
+            dist/release-final/
       - name: Create draft, verify downloaded bytes, then publish
         run: |
           set -euo pipefail
-          gh release create "$RELEASE_TAG" dist/release-final/* --verify-tag --draft \
+          gh release create "$RELEASE_TAG" dist/release-final/* --draft \
+            --target "$GITHUB_SHA" \
             --title "quickdraw $RELEASE_VERSION" --notes-file docs/release-notes.md
           gh release download "$RELEASE_TAG" --dir dist/release-downloaded
           python3 - <<'PY'
