@@ -180,7 +180,8 @@ jobs:
           security find-certificate -a -p "$keychain" > "$RUNNER_TEMP/imported-certs.pem"
           openssl crl2pkcs7 -nocrl -certfile "$RUNNER_TEMP/imported-certs.pem" \
             | openssl pkcs7 -print_certs -noout || true
-          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application:"/{print $2}')"
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/"Developer ID Application:/{print $2}')"
+          echo "Captured identity: ${identity:-<none>}"
           [[ "$identity" =~ ^[A-Fa-f0-9]{40}$ ]] || { echo "Expected exactly one valid Developer ID Application identity; inspect the identities and certificate subjects printed above"; exit 1; }
           codesign --force --sign "$identity" --options runtime --timestamp dist/release-work/quickdraw
           codesign --verify --strict --all-architectures --verbose=2 dist/release-work/quickdraw
