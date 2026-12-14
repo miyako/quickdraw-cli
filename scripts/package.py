@@ -164,7 +164,40 @@ def macos_release_evidence(binary, receipt_path, submission_path):
     }
 
 
-def package(binary, target, output, receipt_path=None, submission_path=None):
+def authenticode_release_evidence(data, evidence_path):
+    """Bind the central signer's evidence to the exact signed bytes."""
+    evidence = json.loads(Path(evidence_path).read_text())
+    if (not isinstance(evidence, dict) or evidence.get("schema_version") != 1
+            or not isinstance(evidence.get("files"), list)):
+        raise ValueError("invalid Authenticode signing evidence")
+    matches = [entry for entry in evidence["files"]
+               if isinstance(entry, dict) and entry.get("path") == "quickdraw.exe"]
+    if len(matches) != 1:
+        raise ValueError("Authenticode evidence must cover exactly quickdraw.exe")
+    entry = matches[0]
+    signature = entry.get("signature")
+    original = entry.get("original_sha256", "")
+    signed = entry.get("signed_sha256", "")
+    if (signed != sha256(data) or not re.fullmatch(r"[0-9a-f]{64}", original)
+            or not isinstance(signature, dict) or signature.get("valid") is not True
+            or signature.get("timestamped") is not True):
+        raise ValueError("Authenticode evidence does not match the signed binary")
+    fields = ("subject", "profile_eku", "signer_thumbprint", "signer_root_sha256",
+              "timestamp_subject", "timestamp_root_sha256")
+    if any(not isinstance(signature.get(key), str) or not signature[key] for key in fields):
+        raise ValueError("Authenticode evidence is incomplete")
+    return {"signed": True, "authenticode": {
+        "original_sha256": original, "signed_sha256": signed,
+        "subject": signature["subject"], "profile_eku": signature["profile_eku"],
+        "signer_thumbprint": signature["signer_thumbprint"],
+        "signer_root_sha256": signature["signer_root_sha256"],
+        "timestamped": True,
+        "timestamp_subject": signature["timestamp_subject"],
+        "timestamp_root_sha256": signature["timestamp_root_sha256"],
+    }}
+
+
+def package(binary, target, output, receipt_path=None, submission_path=None, evidence_path=None):
     binary = binary.resolve(strict=True)
     rustc = subprocess.check_output(["rustc", "-vV"], text=True)
     host = next(line.removeprefix("host: ") for line in rustc.splitlines() if line.startswith("host: "))
@@ -185,7 +218,11 @@ def package(binary, target, output, receipt_path=None, submission_path=None):
     check_binary(data, target)
     if not universal and (receipt_path or submission_path):
         raise ValueError("signing evidence is only accepted for the universal macOS release")
+    if evidence_path is not None and target != "x86_64-pc-windows-msvc":
+        raise ValueError("Authenticode evidence is only accepted for the Windows release")
     release_evidence = macos_release_evidence(binary, receipt_path, submission_path) if universal else {}
+    authenticode = (authenticode_release_evidence(data, evidence_path)
+                    if evidence_path is not None else {})
     result = subprocess.run([str(binary), "--version"], check=True, capture_output=True)
     if result.stderr or json.loads(result.stdout) != {"protocol": 1, "version": version}:
         raise ValueError("binary protocol/version differs from this checkout")
@@ -210,7 +247,7 @@ def package(binary, target, output, receipt_path=None, submission_path=None):
         "binary": executable, "sha256": sha256(data), "size": len(data),
         "source_revision": source, "rustc": rustc.strip(),
         "signed": False, "notarized": False,
-        **release_evidence,
+        **release_evidence, **authenticode,
         "files": {name: {"sha256": sha256(content), "size": len(content)} for name, content in sorted(files.items())},
     }
     files["manifest.json"] = canonical_json(manifest)
@@ -234,9 +271,12 @@ def main():
     parser.add_argument("--output", type=Path, default=ROOT / "dist")
     parser.add_argument("--notary-receipt", type=Path)
     parser.add_argument("--notary-submission", type=Path)
+    parser.add_argument("--authenticode-evidence", type=Path,
+                        help="signing-service evidence.json for the Windows release")
     args = parser.parse_args()
     try:
-        print(package(args.binary, args.target, args.output, args.notary_receipt, args.notary_submission))
+        print(package(args.binary, args.target, args.output, args.notary_receipt,
+                      args.notary_submission, args.authenticode_evidence))
     except (ValueError, OSError, subprocess.CalledProcessError) as error:
         print(f"packaging failed: {error}", file=sys.stderr)
         return 1

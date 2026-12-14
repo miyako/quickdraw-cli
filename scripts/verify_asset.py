@@ -51,14 +51,14 @@ def verify(archive, expected_target, expected_sha256):
         expected = {
             "asset_schema": 1, "protocol": 1, "name": "quickdraw", "target": expected_target,
             "platform": platform, "architecture": architecture, "binary": executable,
-            "signed": expected_target == "universal-apple-darwin",
-            "notarized": expected_target == "universal-apple-darwin",
         }
         if type(manifest.get("signed")) is not bool or type(manifest.get("notarized")) is not bool:
             raise ValueError("signing markers must be booleans")
         if any(manifest.get(key) != value for key, value in expected.items()):
             raise ValueError("manifest platform, architecture or contract mismatch")
         if expected_target == "universal-apple-darwin":
+            if manifest["signed"] is not True or manifest["notarized"] is not True:
+                raise ValueError("universal release must be signed and notarized")
             signing, notarization = manifest.get("signing"), manifest.get("notarization")
             if manifest.get("architectures") != ["arm64", "x86_64"] or not isinstance(signing, dict) or not isinstance(notarization, dict):
                 raise ValueError("missing universal release evidence")
@@ -71,6 +71,25 @@ def verify(archive, expected_target, expected_sha256):
                     or notarization.get("binary_sha256") != manifest.get("sha256")
                     or notarization.get("stapled") is not False):
                 raise ValueError("invalid universal signing/notarization evidence")
+        elif expected_target == "x86_64-pc-windows-msvc":
+            if manifest["notarized"] is not False:
+                raise ValueError("Windows releases are never notarized")
+            authenticode = manifest.get("authenticode")
+            if manifest["signed"] is True:
+                if (not isinstance(authenticode, dict)
+                        or authenticode.get("signed_sha256") != manifest.get("sha256")
+                        or not re.fullmatch(r"[0-9a-f]{64}", authenticode.get("original_sha256", ""))
+                        or authenticode.get("timestamped") is not True
+                        or any(not isinstance(authenticode.get(key), str) or not authenticode[key]
+                               for key in ("subject", "profile_eku", "signer_thumbprint",
+                                           "timestamp_subject"))
+                        or any(not re.fullmatch(r"[0-9a-f]{64}", authenticode.get(key, ""))
+                               for key in ("signer_root_sha256", "timestamp_root_sha256"))):
+                    raise ValueError("invalid Authenticode release evidence")
+            elif authenticode is not None:
+                raise ValueError("unsigned Windows manifest must not carry Authenticode evidence")
+        elif manifest["signed"] or manifest["notarized"]:
+            raise ValueError("thin CI assets are not signed or notarized")
         if set(names) != set(manifest["files"]) | {"manifest.json"}:
             raise ValueError("archive entries differ from manifest inventory")
         for name, entry in manifest["files"].items():

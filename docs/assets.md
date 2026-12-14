@@ -191,21 +191,29 @@ or a claim of exact linked-component coverage.
 Ordinary CI artifacts have no publisher signature and are not notarized; `signed: false`
 does not exclude a linker's automatic ad-hoc Mach-O signature. Platform quarantine, Gatekeeper and
 Windows trust policies still apply. CI downloads expire after 30 days and are
-not a durable release channel. Windows release binaries are x64 but are not
-Authenticode signed. The standalone macOS binary/ZIP cannot carry a stapled
+not a durable release channel. The standalone macOS binary/ZIP cannot carry a stapled
 ticket: accepted notarization is online, not a claim of offline Gatekeeper access.
 
 ## Signed release procedure and universal contract
 
-The user-authorized release path is `.github/workflows/release.yml`, triggered
-by a new immutable `v<version>` tag matching Cargo.toml. It calls the existing
-native matrix on that tagged revision, verifies those archives, combines macOS
-slices with `lipo`, imports the explicitly configured Developer ID certificate
-into a temporary keychain, signs the final binary with hardened runtime and a
-secure timestamp, and requires accepted notarization. It packages the final
-bytes, compares duplicate packages, uploads a **draft**, downloads/verifies its
-assets and signature, then publishes. Existing releases are not overwritten.
-Temporary certificate/keychain files are removed on every exit.
+The user-authorized release path is `.github/workflows/release.yml`, dispatched
+manually on `main`. The central Windows signing policy only authorizes
+`workflow_dispatch` callers on `refs/heads/main`, so the workflow — not a pushed
+tag — starts the release. It calls the existing native matrix on that revision,
+verifies those archives, extracts the exact `bin/quickdraw.exe` from the tested
+Windows archive, and passes it through the pinned
+`miyako/4d-windows-signing` reusable workflow (OIDC-federated Artifact Signing,
+fixed `fourD-public` profile, RFC3161 timestamp). A Windows runner then
+repackages the signed bytes with `package.py --authenticode-evidence`, which
+records the original/signed digests and signature metadata in the manifest.
+In parallel, the workflow combines macOS slices with `lipo`, imports the
+explicitly configured Developer ID certificate into a temporary keychain,
+signs the final binary with hardened runtime and a secure timestamp, and
+requires accepted notarization. It packages the final bytes, compares
+duplicate packages, adds the signed Windows archive, uploads a **draft**,
+downloads/verifies its assets and signatures, then publishes and creates the
+`v<version>` tag at the dispatched commit. Existing tags and releases are not
+overwritten. Temporary certificate/keychain files are removed on every exit.
 
 The six required repository secret names are
 `APPLE_DEVELOPER_ID_CERTIFICATE`, `APPLE_DEVELOPER_ID_CERTIFICATE_PASSWORD`,
@@ -215,8 +223,9 @@ printed. There is no ad-hoc signing fallback.
 
 Before an explicitly authorized release, run native CI on the chosen revision,
 review its exact version and release notes, confirm the tag/release does not
-already exist, then create/push that version's tag. A failed release workflow
-does not authorize moving an existing tag or replacing published bytes.
+already exist, then dispatch the release workflow on `main`. A failed release
+workflow does not authorize moving an existing tag or replacing published
+bytes; fix forward on `main` and dispatch again for the next version.
 
 Published names are `quickdraw-v<version>-universal-apple-darwin.zip` and
 `quickdraw-v<version>-x86_64-pc-windows-msvc.zip`, each with `.zip.sha256` and
@@ -237,9 +246,15 @@ compilation target. Protocol/font-map/asset schema stay at 1; macOS metadata is:
 
 Additional `signing` and `notarization` objects retain the Developer team,
 runtime/timestamp flags, accepted submission ID, submission archive and final
-binary hashes, and `stapled:false`. Full file hashes/source revision remain
-mandatory. Consumers must copy the universal executable byte-for-byte; do not
-lipo/re-sign it or select one of the thin CI binaries. License notices cover
-the union of both macOS target resolutions. Packaging the same signed bytes is
-reproducible; fresh secure timestamps/notary submissions are not reproducible
-compiler output. The component remains a separate artifact and repository.
+binary hashes, and `stapled:false`. The Windows manifest instead carries
+`"signed": true`, `"notarized": false` and an `authenticode` object binding the
+unsigned (`original_sha256`) and signed (`signed_sha256`, equal to the manifest
+`sha256`) digests to the signer subject, profile EKU, signer/timestamp root
+hashes and timestamp flag recorded by the signing service. Full file
+hashes/source revision remain mandatory. Consumers must copy the universal
+executable byte-for-byte; do not lipo/re-sign it or select one of the thin CI
+binaries, and do not re-sign the Authenticode binary either — its manifest hash
+already covers the signed bytes. License notices cover the union of both macOS
+target resolutions. Packaging the same signed bytes is reproducible; fresh
+secure timestamps/notary submissions are not reproducible compiler output. The
+component remains a separate artifact and repository.
