@@ -681,15 +681,30 @@ fn quicktime(r: &mut Reader<'_>, budget: &mut Budget<'_>) -> Result<Command> {
     let source_mask = if mask_size == 0 {
         None
     } else {
-        if mask_size > 65535 {
-            return Err(unsupported(
-                "QuickTime source mask exceeds supported region size",
-            ));
-        }
         let start = q.offset();
         let mask = q.take(mask_size)?;
         budget.allocate(mask_size)?;
-        Some(region(&mut Reader::new(mask, start), budget)?)
+        let complete_region =
+            mask_size >= 10 && u16::from_be_bytes([mask[0], mask[1]]) as usize == mask_size;
+        if complete_region {
+            Some(region(&mut Reader::new(mask, start), budget)?)
+        } else {
+            if mask_size > 65525 {
+                return Err(unsupported(
+                    "QuickTime source mask exceeds supported region size",
+                ));
+            }
+            budget.allocate(10)?;
+            let mut packed = ((mask_size + 10) as u16).to_be_bytes().to_vec();
+            for v in [source.top, source.left, source.bottom, source.right] {
+                packed.extend_from_slice(&(v as i16).to_be_bytes());
+            }
+            packed.extend_from_slice(mask);
+            Some(region(
+                &mut Reader::new(&packed, start.saturating_sub(10)),
+                budget,
+            )?)
+        }
     };
     let at = q.pos;
     let description_size = q.u32()? as usize;

@@ -108,6 +108,28 @@ fn actual_png_decode_preserves_translation_scaling_origin_source_mask_and_clip()
     );
 }
 #[test]
+fn quicktime_source_mask_accepts_full_region_and_legacy_transition_payload() {
+    let mask = region([0, 0, 1, 2], &[(0, &[1, 2]), (1, &[1, 2])]);
+    let render_mask = |bytes: &[u8]| -> Vec<u8> {
+        let payload = quicktime(b"png ", 2, 1, &png_bytes(255), identity_matrix(), bytes);
+        let mut p = Pict::new(2, 2, 1);
+        p.op(0x8200, &payload);
+        render(
+            &parse(&p.finish(), Container::Raw, &Limits::default()).unwrap(),
+            &RenderOptions::default(),
+        )
+        .unwrap()
+        .image
+        .rgb()
+        .to_vec()
+    };
+    let full = render_mask(&mask);
+    let legacy = render_mask(&mask[10..]);
+    assert_eq!(full, legacy);
+    assert_eq!(&full[3..6], &[0, 255, 0]);
+}
+
+#[test]
 fn actual_jpeg_decode_is_bounded_and_places_the_encoded_pixels() {
     let mut encoded = Vec::new();
     jpeg_encoder::Encoder::new(&mut encoded, 100)

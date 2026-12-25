@@ -12,7 +12,8 @@ documented portable feature set. Includes the illustrated feature guide.
 - QuickTime still image transfer mode 64 (`ditherCopy`) is accepted under
   `--fidelity approximate` as an inactive no-reduction RGB8 copy hint, with a
   `quicktime_dither_inactive` diagnostic. Strict mode still rejects it.
-- QuickTime source masks are parsed as actual `Region` records.
+- QuickTime source masks accept both complete `Region` records and the legacy
+  transition-only encoding used by older writers.
 - TIFF still-image descriptions accept and retain the neutral `tifc`, `strp`
   and `indx` codec metadata extensions only for the TIFF codec.
 - Added synthetic legacy metadata fixtures and regression tests without
