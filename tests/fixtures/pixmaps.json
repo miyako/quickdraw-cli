@@ -1,5 +1,5 @@
 {
-  "provenance": "Original authored PICT layouts/expected colors, pmVersion=4; row PackBits independently encoded and decoded by Pillow 11.1.0 / libtiff 4.6.0. Not a historical PICT rendering oracle.",
+  "provenance": "Original authored PICT layouts/expected colors, pmVersion=4; row PackBits independently encoded and decoded by Pillow 12.3.0 / libtiff 4.7.1. Legacy metadata cases only vary serialized baseAddr/planeBytes/pmTable/pmReserved fields. Not a historical PICT rendering oracle.",
   "cases": [
     {
       "name": "indexed-1-row8-flags0",
@@ -104,6 +104,30 @@
       "width": 1,
       "height": 2,
       "rgb": "ff000000ff00"
+    },
+    {
+      "name": "direct32-legacy-base-ff000000",
+      "opcode": 154,
+      "packet": "ff00000080080007fffd0009ffff0004000400000000004800000048000000100020000400080000000000000000000000000007fffd0009ffff0000000000020002000009ff4d05ff0c008000f109ff4d05005dff2900c9",
+      "width": 2,
+      "height": 2,
+      "rgb": "ff00000c80f100ff005d29c9"
+    },
+    {
+      "name": "direct32-legacy-base-zero",
+      "opcode": 154,
+      "packet": "0000000080080007fffd0009ffff0004000400000000004800000048000000100020000400080000000000000000000000000007fffd0009ffff0000000000020002000009ff4d05ff0c008000f109ff4d05005dff2900c9",
+      "width": 2,
+      "height": 2,
+      "rgb": "ff00000c80f100ff005d29c9"
+    },
+    {
+      "name": "direct32-legacy-plane-and-reserved",
+      "opcode": 154,
+      "packet": "000000ff80080007fffd0009ffff000400040000000000480000004800000010002000040008000000200c3657940c3657980007fffd0009ffff0000000000020002000009ff4d05ff0c008000f109ff4d05005dff2900c9",
+      "width": 2,
+      "height": 2,
+      "rgb": "ff00000c80f100ff005d29c9"
     }
   ]
 }

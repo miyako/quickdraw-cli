@@ -92,8 +92,29 @@ def generate():
         data += rows_packet(rows,row_bytes,row_bytes >= 8 and packing in (0,4))
         add(f"direct32-pack{packing}-components{components}-width{width}",
             0x9a,data,width,2,expected)
+
+    # Legacy PICT writers retained serialized in-memory addresses in baseAddr,
+    # planeBytes, pmTable and pmReserved. These shareable fixtures mutate only
+    # those ignored metadata fields from an authored 32-bit planar case.
+    source = next(case for case in cases
+                  if case["name"] == "direct32-pack4-components4-width2")
+    for name, patches in [
+        ("direct32-legacy-base-ff000000", [(0, bytes.fromhex("ff000000"))]),
+        ("direct32-legacy-base-zero", [(0, bytes.fromhex("00000000"))]),
+        ("direct32-legacy-plane-and-reserved", [
+            (38, (32).to_bytes(4, "big")),
+            (42, bytes.fromhex("0c365794")),
+            (46, bytes.fromhex("0c365798")),
+        ]),
+    ]:
+        data = bytearray.fromhex(source["packet"])
+        for offset, value in patches:
+            assert len(value) == 4
+            data[offset:offset + 4] = value
+        add(name, source["opcode"], bytes(data), source["width"],
+            source["height"], bytes.fromhex(source["rgb"]))
     return {
-        "provenance": f"Original authored PICT layouts/expected colors, pmVersion=4; row PackBits independently encoded and decoded by Pillow {__version__} / libtiff {features.version('libtiff')}. Not a historical PICT rendering oracle.",
+        "provenance": f"Original authored PICT layouts/expected colors, pmVersion=4; row PackBits independently encoded and decoded by Pillow {__version__} / libtiff {features.version('libtiff')}. Legacy metadata cases only vary serialized baseAddr/planeBytes/pmTable/pmReserved fields. Not a historical PICT rendering oracle.",
         "cases": cases,
     }
 

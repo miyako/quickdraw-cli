@@ -118,7 +118,8 @@ See [the raster equations and state rules](support.md#raster-profile-portable_rg
 The example enlarges indexed and component-packed RGB pixels. It does not
 illustrate an actual dithering algorithm: dithering, device palette lookup and
 historical shrink averaging remain unsupported. Invalid indices, unknown flags,
-reserved fields, malformed packing and budget overruns fail explicitly.
+malformed packing and budget overruns fail explicitly; serialized legacy
+`baseAddr`/plane/table/reserved metadata is ignored.
 See [the complete operand inventory](support.md#core-pixmapcopybits-operand-inventory).
 
 ## 10. Bitmap fonts, resources and spacing

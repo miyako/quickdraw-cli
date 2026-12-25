@@ -1328,12 +1328,23 @@ pub(crate) fn image_policy(
             "QuickTime image blend/transparency key requires explicit OpColor",
         ));
     }
+    if bitmap.transfer_mode() != bitmap.mode {
+        require_approximate(
+            options,
+            diagnostics,
+            offset,
+            "QuickTime ditherCopy is inactive only in the no-reduction portable RGB8 profile",
+        )?;
+        diagnostics.push(Diagnostic::new("quicktime_dither_inactive",
+            "QuickTime ditherCopy (64) accepted as source copy: no palette quantization, error diffusion or averaging is performed.",
+            Some(offset)));
+    }
     diagnostics.push(Diagnostic::new("embedded_still_image",
         "Embedded still decoded with explicit transfer mode; no historical codec/color-profile fidelity is claimed.", Some(offset)));
     if let Some((at, _)) = &bitmap.description_extensions {
         diagnostics.push(Diagnostic::new("image_description_extensions","Validated neutral description extensions/terminator are retained by inspection; no rendering-affecting extension is ignored.",Some(*at)));
     }
-    if bitmap.affine.is_some() || bitmap.mode != 0 {
+    if bitmap.affine.is_some() || bitmap.transfer_mode() != 0 {
         require_approximate(
             options,
             diagnostics,
@@ -1376,10 +1387,10 @@ fn blit(
                     continue;
                 }
                 if bitmap.raw_copy {
-                    if matches!(bitmap.mode, 0 | 36) {
+                    if matches!(bitmap.transfer_mode(), 0 | 36) {
                         canvas.store(x, y, color, state);
                     } else {
-                        canvas.composite(x, y, color, alpha, bitmap.mode, state);
+                        canvas.composite(x, y, color, alpha, bitmap.transfer_mode(), state);
                     }
                 } else {
                     canvas.apply(x, y, color, bitmap.transfer_mode(), state);

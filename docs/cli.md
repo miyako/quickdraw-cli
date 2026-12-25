@@ -130,9 +130,12 @@ defined destination.
 
 Classic indexed depths 1/2/4/8 and direct RGB555/RGB32 use the layouts and
 packing inventory in [support.md](support.md#core-pixmapcopybits-operand-inventory).
-`pmVersion` 0 and the address-only flag 4 are accepted; serialized addresses are
-never followed. Unknown version/color-table flags and nonzero reserved fields
-fail instead of being discarded. PICT `packSize` must be zero.
+`pmVersion` 0 and the address-only flag 4 are accepted; serialized `baseAddr`,
+`pmTable`, `planeBytes` and `pmReserved` metadata is never followed and does not
+select the layout. Legacy writers may leave in-memory pointer values in those
+fields; `packType` and `rowBytes` remain authoritative. Unknown
+version/color-table flags still fail instead of being discarded. PICT
+`packSize` must be zero.
 
 Ordinary CopyBits modes 64-71 are accepted **only** with
 `--fidelity approximate`, as base source modes 0-7 with an inactive dither hint.
@@ -146,7 +149,8 @@ operation offset; strict mode rejects it. Existing unflagged modes, tinting,
 nearest-neighbor placement, clip/origin/masks and boolean equations are unchanged.
 Modes 64/68 can preserve image layers; the other accepted flag combinations
 require full-composite vector raster policy. Other flag combinations still fail.
-These rules do **not** normalize QuickTime graphics modes or text mask modes.
+These CopyBits rules do **not** normalize text mask modes or QuickTime modes
+outside the separate `ditherCopy` contract below.
 
 Source paths (including the font map and fonts), hard-link aliases, symlink outputs, directories and other
 nonregular outputs are protected even with `--overwrite`. Output is prepared in
@@ -606,6 +610,7 @@ semantic atoms, invalid sizes/rationals or bytes after the terminator fail.
 | `fiel` | Exactly two bytes, field count 1 / detail 0 (progressive) | Interlacing, field ordering and other values |
 | `pasp` | Exactly two positive unsigned 32-bit spacings with equal ratio (square pixels) | Non-square pixels; zero spacing is malformed |
 | `clap` | Exactly eight signed 32-bit rational components; full stored width/height and zero center offsets; equivalent signed ratios normalize exactly | Cropped/offset aperture; zero denominator or nonpositive extent is malformed |
+| `tifc`, `strp`, `indx` | Four-byte TIFF codec metadata atoms accepted only with the `tiff` codec; the embedded TIFF directory remains authoritative | Any other codec, other body lengths or duplicate codec-metadata atoms |
 | Other atoms | None silently skipped | `gama`, `colr`, codec configuration and unknown semantic atoms fail; metadata-stream-only definitions such as `btrt` are not assumed valid video extensions |
 
 Neutral hints and terminator bytes do not modify pixels, but are not discarded:
@@ -637,12 +642,19 @@ This compatibility distinction is advertised, not a historical filter claim.
 | Recorded transfer mode | Portable behavior |
 | --- | --- |
 | 0, srcCopy | Copy RGB directly, without CopyBits foreground/background tint; nonopaque channels still fail rather than silently discarding alpha |
+| 64, ditherCopy | Inactive no-reduction RGB8 dither hint treated as source copy; requires `--fidelity approximate` and emits `quicktime_dither_inactive`; nonopaque channels still fail |
 | 256, straight alpha | Blend source RGB and existing destination by the explicit alpha channel |
 | 257, premultiplied white | Remove the recorded white-background contribution, then composite against existing destination |
 | 258, premultiplied black | Add the existing destination contribution to the premultiplied source |
 | 32, blend | Per-channel source weight from explicit recorded OpColor; opaque images only |
 | 36, transparent | Skip a source pixel equal to the explicit OpColor RGB key; copy all other source RGB without tinting |
 | 260, straight alpha blend | Per-channel product of explicit OpColor weight and source alpha |
+
+Mode 64 (`ditherCopy`) is accepted only under `--fidelity approximate`, as a
+no-reduction RGB8 inactive dither hint analogous to CopyBits modes 64-71. It
+maps to source copy for placement, masking and alpha checks, but no dithering,
+palette search or averaging is performed. Other dither modes 65-71 and unlisted
+modes remain unsupported. Nonopaque sources fail instead of discarding alpha.
 
 All alpha modes require an explicit channel and `--fidelity approximate`.
 Premultiplied modes require ARGB raw/Animation; PNG alpha is unassociated and

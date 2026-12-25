@@ -591,9 +591,8 @@ fn bitmap(r: &mut Reader<'_>, op: u16, version: u8, budget: &mut Budget<'_>) -> 
         if version == 1 {
             return Err(unsupported("direct pixel maps in PICT v1"));
         }
-        if r.u32()? != 0xff {
-            return Err(malformed("invalid direct PixMap base address sentinel"));
-        }
+        // PICT serializes a PixMap baseAddr from memory; readers must ignore it.
+        r.u32()?;
     }
     let layout = map_layout(r, direct, version, budget)?;
     if matches!(op, 0x90 | 0x91) && layout.row_bytes >= 8 {
@@ -671,7 +670,7 @@ fn quicktime(r: &mut Reader<'_>, budget: &mut Budget<'_>) -> Result<Command> {
         ));
     }
     let mode = q.u16()?;
-    if !matches!(mode, 0 | 32 | 36 | 256 | 257 | 258 | 260) {
+    if !matches!(mode, 0 | 32 | 36 | 64 | 256 | 257 | 258 | 260) {
         return Err(unsupported(
             "QuickTime still image transfer mode is outside the copy/blend/alpha profile",
         ));
@@ -682,22 +681,15 @@ fn quicktime(r: &mut Reader<'_>, budget: &mut Budget<'_>) -> Result<Command> {
     let source_mask = if mask_size == 0 {
         None
     } else {
-        if mask_size > 65525 {
+        if mask_size > 65535 {
             return Err(unsupported(
                 "QuickTime source mask exceeds supported region size",
             ));
         }
+        let start = q.offset();
         let mask = q.take(mask_size)?;
-        budget.allocate(mask_size + 10)?;
-        let mut packed = ((mask_size + 10) as u16).to_be_bytes().to_vec();
-        for v in [source.top, source.left, source.bottom, source.right] {
-            packed.extend_from_slice(&(v as i16).to_be_bytes());
-        }
-        packed.extend_from_slice(mask);
-        Some(region(
-            &mut Reader::new(&packed, base + q.pos - mask_size - 10),
-            budget,
-        )?)
+        budget.allocate(mask_size)?;
+        Some(region(&mut Reader::new(mask, start), budget)?)
     };
     let at = q.pos;
     let description_size = q.u32()? as usize;
@@ -775,7 +767,7 @@ fn quicktime(r: &mut Reader<'_>, budget: &mut Budget<'_>) -> Result<Command> {
         None
     };
     let extension_start = d.pos;
-    description_extensions(&mut d, description_size, width, height, budget)?;
+    description_extensions(&mut d, description_size, width, height, codec, budget)?;
     let extensions = if extension_start < description_size {
         let bytes = &data[at + extension_start..at + description_size];
         budget.allocate(bytes.len())?;
@@ -831,14 +823,14 @@ fn quicktime(r: &mut Reader<'_>, budget: &mut Budget<'_>) -> Result<Command> {
         palette.as_ref(),
         budget,
     )?;
-    if matches!(mode, 0 | 32 | 36)
+    if matches!(mode, 0 | 32 | 36 | 64)
         && decoded
             .alpha
             .as_ref()
             .is_some_and(|a| a.iter().any(|&a| a != 255))
     {
         return Err(unsupported(
-            "nonopaque QuickTime copy/blend/key is outside the portable profile; an alpha transfer mode must be recorded",
+            "nonopaque QuickTime copy/ditherCopy/blend/key is outside the portable profile; an alpha transfer mode must be recorded",
         ));
     }
     if mode >= 256 && decoded.alpha.is_none() {
@@ -890,6 +882,7 @@ fn description_extensions(
     end: usize,
     width: usize,
     height: usize,
+    codec: &[u8],
     budget: &mut Budget<'_>,
 ) -> Result<()> {
     let mut seen = 0u8;
@@ -932,6 +925,9 @@ fn description_extensions(
             b"fiel" => (1, 2),
             b"pasp" => (2, 8),
             b"clap" => (4, 32),
+            b"tifc" if codec == b"tiff" => (8, 4),
+            b"strp" if codec == b"tiff" => (16, 4),
+            b"indx" if codec == b"tiff" => (32, 4),
             _ => {
                 return Err(unsupported(&format!(
                     "unsupported rendering semantics for image-description extension {:?}",
@@ -968,6 +964,10 @@ fn description_extensions(
                         "non-square image-description pixel aspect is unsupported",
                     ));
                 }
+            }
+            b"tifc" | b"strp" | b"indx" => {
+                // Redundant TIFF codec metadata; the embedded TIFF directory
+                // remains the authoritative geometry/compression description.
             }
             b"clap" => {
                 let mut values = [0i64; 8];
@@ -1046,13 +1046,14 @@ fn map_layout(
         depth = r.u16()?;
         components = r.u16()?;
         let component_size = r.u16()?;
-        let plane_bytes = r.u32()?;
+        // planeBytes, pmTable and pmReserved can retain serialized in-memory
+        // values from legacy writers. The PICT file's packType and rowBytes
+        // determine the actual layout; none of these fields is dereferenced.
         r.u32()?;
-        let reserved = r.u32()?;
-        if !matches!(pm_version, 0 | 4) || plane_bytes != 0 || reserved != 0 {
-            return Err(unsupported(
-                "PixMap private version flags, planar layout or extension",
-            ));
+        r.u32()?;
+        r.u32()?;
+        if !matches!(pm_version, 0 | 4) {
+            return Err(unsupported("PixMap private version flags"));
         }
         if pack_size != 0 {
             return Err(malformed("PICT PixMap packSize must be zero"));

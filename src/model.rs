@@ -385,8 +385,9 @@ impl Affine {
 }
 impl Bitmap {
     pub fn transfer_mode(&self) -> u16 {
-        // The parser admits bit 64 only without source precision or spatial reduction.
-        if !self.raw_copy && (64..=71).contains(&self.mode) {
+        // CopyBits dither hints and QuickTime ditherCopy are admitted only
+        // without source precision or spatial reduction; both act as copy.
+        if (64..=71).contains(&self.mode) {
             self.mode - 64
         } else {
             self.mode

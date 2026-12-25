@@ -50,7 +50,7 @@ emits an operation-offset warning for every accepted approximation.
 | CopyBits dither hint 64-71 | Approximate-only inactive hint when no source precision or spatial reduction occurs; underlying source mode preserved, explicit diagnostic; actual dithering/other flag combinations unsupported |
 | QuickTime compressed (`8200`) | JPEG/PNG, single-page TIFF/single-image GIF, direct and explicitly paletted 1/2/4/8-bit raw/Animation, RGB555 RPZA and explicitly paletted SMC self-contained stills; exact explicit boundaries in CLI contract |
 | QuickTime affine/alpha | Nonsingular affine rotation/reflection/shear/fractional placement; straight and premultiplied white/black alpha, explicit approximate policy; source mask, clip and origin preserved |
-| QuickTime grayscale/description/OpColor | Explicit white-zero depths 34/36/40; retained neutral fiel/pasp/clap and optional zero terminator; modes 32/260 with recorded OpColor and approximate policy |
+| QuickTime grayscale/description/OpColor | Explicit white-zero depths 34/36/40; retained neutral fiel/pasp/clap, TIFF-only tifc/strp/indx metadata and optional zero terminator; modes 32/260 with recorded OpColor and approximate policy; mode 64 ditherCopy as an approximate inactive copy hint |
 | QuickTime uncompressed (`8201`) / other codecs | Explicitly unsupported; no silent substitute decoder |
 | Unknown opcodes / unknown length layouts | Fail with offset and opcode; no recovery by guessing |
 | AppleSingle/AppleDouble v1 / packed MacBinary / native resource-fork filesystem access | Unsupported; supply a supported file container |
@@ -102,8 +102,8 @@ an isolated transparent overlay.
 
 No additional classic pixel depth or row-packing algorithm was missing from the
 baseline. The bounded extension accepts the documented address-only version 4,
-adds only an explicitly inactive dither-hint profile, and stops silently ignoring
-unknown flags/reserved fields. It does not invent a 24-bit classic PixMap layout
+adds only an explicitly inactive dither-hint profile, rejects unknown flags, and
+ignores documented legacy serialized address/plane/table/reserved metadata. It does not invent a 24-bit classic PixMap layout
 from QuickTime's separate 24-bit format.
 
 | Operand | Executable coverage | Explicit rejection / boundary |
@@ -115,7 +115,7 @@ from QuickTime's separate 24-bit format.
 | Direct packing | 16-bit types 1/3; 32-bit types 1/2/4; type 0 defaults to 3/4; rows <8 bytes uncompressed even when another legal packing type is recorded | Other depth/packing pairs and unknown types; bad stride/component count |
 | PackBits framing | Signed controls, -128 no-op, byte/word units; exact row output; count is u16 iff original rowBytes >250, otherwise u8 | Row overrun/underrun, truncated controls/data; bounded input, decoded bytes and work |
 | Color tables | ctFlags 0: ColorSpec.value is index; 0x8000: supplied table order; RGB16 high bytes under existing RGB8 profile | Other ctFlags; duplicate/out-of-range indices; no active GDevice table, color-search callback or cached inverse table |
-| Other fields | pmVersion 0/4, zero planeBytes/pmReserved/packSize; pmTable/baseAddr addresses never dereferenced, cache seed is not a missing-palette authorization | Private version bits, nonzero reserved/planar fields; nonzero PICT packSize malformed; DirectBits sentinel still required |
+| Other fields | pmVersion 0/4, zero packSize; baseAddr, pmTable, planeBytes and pmReserved are serialized metadata from legacy writers and are never dereferenced or used for layout; cache seed is not a missing-palette authorization | Private version bits; nonzero PICT packSize malformed; actual layout is still constrained by packType/rowBytes |
 | Source transfer | 0-7; existing arithmetic 32-39 and highlight 50/52/58/60 with explicit required state | Other base modes; absent OpColor/highlight; pattern-only modes not accepted as CopyBits sources |
 | Dither flag | 64-71 reduce to their corresponding 0-7 source modes only under approximate policy and the no-reduction RGB8 conditions below | Shrink in either axis, higher-precision palettes, other combined flags; no actual dithering or device palette quantization |
 
@@ -183,7 +183,7 @@ it does not establish historical fidelity or component acceptance.
 | `tiff` | Classic II/MM, one IFD, strips, chunky top-left 8-bit gray/RGB/unassociated RGBA; none/PackBits/LZW/Deflate; predictor 1/2 | Multi-page/SubIFD/BigTIFF, tiles, palette TIFF, CMYK/Lab, other precision/layout/compression, associated alpha, ICC/color semantics and unknown tags |
 | `gif ` | One full-screen image, global/local palette, interlacing, transparent index, disposal 0/1 | Animation, partial frames, loop/application/plain-text extensions, user-input/disposal dependency, missing palette, non-square aspect |
 | `cvid` and other codec IDs | No decoder advertised | Unsupported; add only explicit still/layout contracts with bounded decoder evidence |
-| Shared image-description/placement | Base description/table, neutral progressive/square/full-centered hints, optional final zero terminator; source crop/mask, affine/alpha, recorded OpColor blend and exact RGB8 transparency key | Separate PICT matte, gamma/color-management/nonneutral or unknown extensions, perspective and other transfer modes |
+| Shared image-description/placement | Base description/table, neutral progressive/square/full-centered hints, TIFF-only tifc/strp/indx codec metadata, optional final zero terminator; source crop/mask, affine/alpha, recorded OpColor blend, ditherCopy copy hint and exact RGB8 transparency key | Separate PICT matte, gamma/color-management/nonneutral or unknown extensions, perspective and other transfer modes |
 
 This is a documented-format inventory, **not** a measured frequency ranking;
 no representative user corpus has been supplied. Work priorities are below.

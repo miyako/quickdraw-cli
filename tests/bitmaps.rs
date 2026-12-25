@@ -234,13 +234,11 @@ fn independently_packed_rows_cover_versions_palettes_components_and_prefix_bound
 }
 
 #[test]
-fn pixmap_private_flags_extensions_and_reserved_packing_are_not_discarded() {
+fn pixmap_versions_and_pack_size_are_validated_but_serialized_metadata_is_ignored() {
     let base = direct(32, 1, 2, 8, &[0, 255, 0, 0, 0, 0, 255, 0]);
     for (offset, value, expected) in [
         (14, 1u32, ErrorCode::Unsupported),
         (18, 1, ErrorCode::Malformed),
-        (38, 1, ErrorCode::Unsupported),
-        (46, 1, ErrorCode::Unsupported),
     ] {
         let mut data = base.clone();
         if offset == 14 {
@@ -250,6 +248,14 @@ fn pixmap_private_flags_extensions_and_reserved_packing_are_not_discarded() {
         }
         assert_eq!(pixels(0x9a, &data, 2, 1).unwrap_err().code, expected);
     }
+    let expected = pixels(0x9a, &base, 2, 1).unwrap();
+    let mut legacy = base.clone();
+    legacy[..4].copy_from_slice(&0xff00_0000u32.to_be_bytes());
+    legacy[38..42].copy_from_slice(&32u32.to_be_bytes());
+    legacy[42..46].copy_from_slice(&0x0c36_5794u32.to_be_bytes());
+    legacy[46..50].copy_from_slice(&0x0c36_5798u32.to_be_bytes());
+    assert_eq!(pixels(0x9a, &legacy, 2, 1).unwrap(), expected);
+
     let mut indexed = pixmap_header(2, [0, 0, 1, 1], 1, 0, false, 1);
     indexed.extend([0; 4]);
     indexed.extend(words(&[0x4000, 0, 0, -1, -1, -1]));

@@ -156,6 +156,69 @@ fn tiff_directory_color_alpha_and_decompression_boundaries_are_explicit() {
 }
 
 #[test]
+fn tiff_codec_metadata_extensions_are_neutral_only_for_tiff() {
+    fn extension(kind: &[u8; 4], value: u32) -> Vec<u8> {
+        let mut data = 12u32.to_be_bytes().to_vec();
+        data.extend(kind);
+        data.extend(value.to_be_bytes());
+        data
+    }
+    fn render_payload(payload: &[u8]) -> Vec<u8> {
+        let mut p = Pict::new(2, 3, 2);
+        p.op(0x8200, payload);
+        render(
+            &parse(&p.finish(), Container::Raw, &Limits::default()).unwrap(),
+            &RenderOptions::default(),
+        )
+        .unwrap()
+        .image
+        .rgb()
+        .to_vec()
+    }
+    let tiff = sample("tiff-rgb-raw");
+    let plain = quicktime(b"tiff", 3, 2, &tiff, identity_matrix(), &[]);
+    let extensions = [
+        extension(b"tifc", 5),
+        extension(b"strp", 17),
+        extension(b"indx", 1),
+        vec![0; 4],
+    ]
+    .concat();
+    let payload = description_extensions(plain.clone(), &extensions);
+    assert_eq!(render_payload(&payload), render_payload(&plain));
+    let mut info = Pict::new(2, 3, 2);
+    info.op(0x8200, &payload);
+    let parsed = parse(&info.finish(), Container::Raw, &Limits::default()).unwrap();
+    let inspection = serde_json::to_value(parsed.inspect()).unwrap();
+    assert_eq!(inspection["operations"][0]["opcode"], 0x8200);
+    assert!(
+        inspection["operations"][0]["image_description_extensions"]["data_hex"]
+            .as_str()
+            .unwrap()
+            .contains("74696663")
+    );
+    let duplicate = [extension(b"tifc", 5), extension(b"tifc", 5), vec![0; 4]].concat();
+    let mut bad = Pict::new(2, 3, 2);
+    bad.op(0x8200, &description_extensions(plain.clone(), &duplicate));
+    assert_eq!(
+        parse(&bad.finish(), Container::Raw, &Limits::default())
+            .unwrap_err()
+            .code,
+        ErrorCode::Malformed
+    );
+    let mut wrong = quicktime(b"raw ", 1, 1, &[1, 2, 3, 0], identity_matrix(), &[]);
+    wrong = description_extensions(wrong, &[extension(b"tifc", 5), vec![0; 4]].concat());
+    let mut bad = Pict::new(2, 1, 1);
+    bad.op(0x8200, &wrong);
+    assert_eq!(
+        parse(&bad.finish(), Container::Raw, &Limits::default())
+            .unwrap_err()
+            .code,
+        ErrorCode::Unsupported
+    );
+}
+
+#[test]
 fn gif_palette_transparency_frame_extent_and_endings_are_checked() {
     let base = sample("gif-global");
     let descriptor = 13 + 3 * (1usize << ((base[10] & 7) + 1));

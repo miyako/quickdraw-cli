@@ -1,14 +1,29 @@
-# quickdraw 0.1.1
+# quickdraw 0.1.2
 
 Standalone cross-platform PICT conversion library and CLI, with an explicitly
 documented portable feature set. Includes the illustrated feature guide.
+
+## Changes
+
+- Legacy DirectBits PixMap records may carry serialized in-memory address,
+  plane, color-table and reserved metadata. Those fields are now ignored;
+  `packType` and `rowBytes` remain authoritative. Unknown PixMap version flags
+  and nonzero PICT `packSize` still fail explicitly.
+- QuickTime still image transfer mode 64 (`ditherCopy`) is accepted under
+  `--fidelity approximate` as an inactive no-reduction RGB8 copy hint, with a
+  `quicktime_dither_inactive` diagnostic. Strict mode still rejects it.
+- QuickTime source masks are parsed as actual `Region` records.
+- TIFF still-image descriptions accept and retain the neutral `tifc`, `strp`
+  and `indx` codec metadata extensions only for the TIFF codec.
+- Added synthetic legacy metadata fixtures and regression tests without
+  distributing private source artwork.
 
 ## Downloads
 
 | Archive | Executable |
 | --- | --- |
-| `quickdraw-v0.1.1-universal-apple-darwin.zip` | `bin/quickdraw`: one universal arm64 + x86_64 Mach-O, Developer ID signed after combining slices, hardened runtime, accepted Apple notarization |
-| `quickdraw-v0.1.1-x86_64-pc-windows-msvc.zip` | `bin/quickdraw.exe`: native Windows x64, Authenticode signed through the central fourD-public profile with an RFC3161 timestamp |
+| `quickdraw-v0.1.2-universal-apple-darwin.zip` | `bin/quickdraw`: one universal arm64 + x86_64 Mach-O, Developer ID signed after combining slices, hardened runtime, accepted Apple notarization |
+| `quickdraw-v0.1.2-x86_64-pc-windows-msvc.zip` | `bin/quickdraw.exe`: native Windows x64, Authenticode signed through the central fourD-public profile with an RFC3161 timestamp |
 
 Each ZIP has a checksum and schema-1 manifest sidecar. Keep the full license/docs
 payload. Protocol 1 and font-map schema 1 remain unchanged. The universal macOS

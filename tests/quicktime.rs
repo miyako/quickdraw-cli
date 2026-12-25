@@ -88,7 +88,7 @@ fn actual_png_decode_preserves_translation_scaling_origin_source_mask_and_clip()
     matrix[0] = 2 * 65536;
     matrix[6] = 2 * 65536;
     matrix[7] = 65536;
-    let payload = quicktime(b"png ", 2, 1, &png_bytes(255), matrix, &mask[10..]);
+    let payload = quicktime(b"png ", 2, 1, &png_bytes(255), matrix, &mask);
     let mut p = Pict::new(2, 8, 3);
     p.op(0x31, &rect(0, 0, 3, 8)); // black underneath the masked image
     p.op(0x1a, &words(&[-1, 0, -1])); // image copy must not inherit CopyBits tint
@@ -121,6 +121,40 @@ fn actual_jpeg_decode_is_bounded_and_places_the_encoded_pixels() {
     }
     assert_eq!(&image.rgb()[6..9], &[255; 3]);
 }
+#[test]
+fn quicktime_dither_copy_is_copy_only_with_explicit_approximate_policy() {
+    use quickdraw::Fidelity;
+    let mut packet = quicktime(b"png ", 2, 1, &png_bytes(255), identity_matrix(), &[]);
+    packet[54..56].copy_from_slice(&64u16.to_be_bytes());
+    assert_eq!(decode(&packet).unwrap_err().code, ErrorCode::Unsupported);
+    let mut p = Pict::new(2, 2, 1);
+    p.op(0x8200, &packet);
+    let picture = parse(&p.finish(), Container::Raw, &Limits::default()).unwrap();
+    let result = render(
+        &picture,
+        &RenderOptions {
+            fidelity: Fidelity::Approximate,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    assert_eq!(&result.image.rgb()[..6], &[255, 0, 0, 0, 255, 0]);
+    assert!(
+        result
+            .diagnostics
+            .iter()
+            .any(|d| d.code == "quicktime_dither_inactive")
+    );
+    let mut alpha = quicktime(b"png ", 2, 1, &png_bytes(128), identity_matrix(), &[]);
+    alpha[54..56].copy_from_slice(&64u16.to_be_bytes());
+    assert_eq!(decode(&alpha).unwrap_err().code, ErrorCode::Unsupported);
+    for mode in 65u16..=71 {
+        let mut other = packet.clone();
+        other[54..56].copy_from_slice(&mode.to_be_bytes());
+        assert_eq!(decode(&other).unwrap_err().code, ErrorCode::Unsupported);
+    }
+}
+
 #[test]
 fn unsupported_copy_alpha_codec_projective_matte_and_modes_are_not_silently_changed() {
     let valid = quicktime(b"png ", 2, 1, &png_bytes(255), identity_matrix(), &[]);

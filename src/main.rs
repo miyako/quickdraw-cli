@@ -421,8 +421,14 @@ fn capabilities() -> Value {
         "quicktime_rpza_depths": [16,24],
         "quicktime_smc_palette": "depth_8_embedded_id_0_sequential_flags_0x8000_no_default_or_resource_lookup",
         "quicktime_block_frames": "self_contained_only_no_skips_no_uninitialized_caches",
-        "quicktime_modes": [0,32,36,256,257,258,260],
+        "quicktime_modes": [0,32,36,64,256,257,258,260],
         "quicktime_transparency_key": "mode_36_exact_rgb8_equality_to_explicit_opcolor_high_bytes_opaque_sources",
+        "quicktime_dither_copy": {
+            "mode": 64,
+            "requires_fidelity": "approximate",
+            "semantics": "inactive_no_reduction_rgb8_copy_hint",
+            "diagnostic": "quicktime_dither_inactive"
+        },
         "quicktime_opcolor_blend": "explicit_opcolor_approximate_whole_picture_vector_fallback",
         "quicktime_affine": "nonsingular_16_16_pixel_center_inverse_with_integral_axis_legacy_sampling",
         "quicktime_alpha_vector": "straight_alpha_only_premultiplied_requires_whole_picture_raster",
@@ -450,7 +456,7 @@ fn capabilities() -> Value {
             "rectangular_and_transition_regions", "ordered_boolean_compositing",
             "monochrome_bitmaps", "indexed_1_2_4_8_bit_pixmaps",
             "rgb555_and_rgb32_pixmaps", "packbits_byte_and_word_runs",
-            "pixmap_address_versions_0_4",
+            "pixmap_address_versions_0_4", "pixmap_legacy_serialized_metadata_ignored",
             "source_destination_bitmap_rectangles", "bitmap_region_masks",
             "origin_changes", "pixel_patterns", "explicit_highlight_color",
             "arithmetic_transfer_modes_32_to_39", "transparent_pattern_mode_44",
@@ -471,7 +477,7 @@ fn capabilities() -> Value {
             "vector_bitmap_copy_notCopy_transparent", "vector_tiled_patterns",
             "vector_pixel_run_diagonal_polygon_arc_complex_region_frames"
         ],
-        "approximate_only": ["ovals", "rounded_rectangles", "arcs", "polygons", "diagonal_lines", "complex_region_outlines", "printer_comments", "color_bitmap_boolean_modes", "copybits_inactive_dither_hint_no_reduction", "text_scaling_fractional_layout_extended_modes", "quicktime_extended_affine_and_alpha"],
+        "approximate_only": ["ovals", "rounded_rectangles", "arcs", "polygons", "diagonal_lines", "complex_region_outlines", "printer_comments", "color_bitmap_boolean_modes", "copybits_inactive_dither_hint_no_reduction", "text_scaling_fractional_layout_extended_modes", "quicktime_extended_affine_and_alpha", "quicktime_dither_copy_inactive_hint"],
         "copybits_dither_hint": {
             "recorded_modes": [64,65,66,67,68,69,70,71],
             "policy": "approximate only; base source mode with inactive bit 64, never a dithering algorithm",

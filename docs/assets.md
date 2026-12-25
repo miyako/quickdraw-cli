@@ -22,7 +22,8 @@ The PixMap/CopyBits extension keeps protocol 1, font-map schema 1 and asset sche
 1. Capabilities add address versions 0/4 and the narrowly bounded
 `copybits_dither_hint` profile; no arguments/defaults change.
 Consumers must retain the `copybits_dither_inactive` warning. Unknown PixMap
-flags/reserved fields and invalid nonzero PICT packSize now fail explicitly.
+flags and invalid nonzero PICT packSize still fail explicitly; legacy serialized
+`baseAddr`/plane/table/reserved metadata is ignored rather than validated.
 
 On each matching native host, from a **clean committed checkout**:
 
